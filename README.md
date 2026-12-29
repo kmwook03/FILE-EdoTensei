@@ -47,7 +47,9 @@ python3 test/p1_large_zip.py ./app/FILEEdo --result /tmp/p1-large-result.json
 P1 support details and validation measurements are in
 [`docs/p1-zip-validation.md`](docs/p1-zip-validation.md). P2 two-fragment raw
 ZIP reassembly details, search-cost measurements, and unresolved conditions are
-in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md).
+in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md). P3 Office
+(DOCX/XLSX/PPTX) and HWPX package classification details are in
+[`docs/p3-office-hwpx-classification.md`](docs/p3-office-hwpx-classification.md).
 
 For repeatable throughput measurements, generate sparse images of selected sizes
 with `python3 test/benchmark.py ./app/FILEEdo`.
@@ -113,6 +115,12 @@ The two-hour limit is an execution budget, not a measured 32GB recovery guarante
   prefix CRC32 + `crc32_combine`; Deflate splits use bounded `inflateCopy`
   checkpoints with backwards search from stream failure. Every candidate still
   passes full `ZipCarver` validation before publication.
+- After full ZIP/ZIP64 container validation, `classifyZipPackage` inspects
+  bounded package descriptors (`_rels/.rels`, `[Content_Types].xml`, `mimetype`,
+  `version.xml`, `META-INF/container.xml`, `.hpf`) and main-part XML roots to
+  classify `docx`, `xlsx`, `pptx`, and `hwpx` across raw contiguous, two-fragment
+  reassembled, and NTFS metadata paths. Ambiguous, conflicting, or unsupported
+  Office subtypes remain `.zip` with diagnostic warnings.
 - Candidates are validated through random-access reads before any output is
   created. JPEG markers, PNG chunks and CRCs, and PDF version/EOF/xref evidence
   are handled by separate modules.
@@ -178,8 +186,10 @@ reported.
   data descriptors with or without signatures. Every entry's size and CRC must
   pass before the original compressed bytes are copied. Encrypted, multi-disk,
   SFX, patched, digitally signed, and other compression variants are unsupported.
-  Office/HWPX package classification is a later phase; these containers currently
-  retain the `.zip` extension. No payload files are unpacked to disk.
+  Verified ZIP containers are classified as `docx`, `xlsx`, `pptx`, or `hwpx`
+  only when package relationships, content types/manifests, and main-part XML
+  roots agree; macro-enabled/template/ambiguous packages retain `.zip`. No
+  payload files are unpacked to disk.
 - Deleted clusters may have been overwritten even when metadata remains.
 - PDF validation is structural evidence, not a full implementation of ISO 32000.
 - Recovery from live devices can race filesystem activity. Work from a

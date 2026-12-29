@@ -1,4 +1,5 @@
 #include "format_carver.hpp"
+#include "zip_classifier.hpp"
 
 #include <zlib.h>
 
@@ -56,6 +57,26 @@ public:
         result_.evidence = {{"zip_records", 30, "local headers, directory and end records agree"},
                             {"zip_crc_and_lengths", 30, std::to_string(entries_.size()) + " entries verified"},
                             {"zip_streams", 20, "Store/Deflate verified; original archive bytes preserved"}};
+        std::vector<ZipEntryInfo> infos;
+        infos.reserve(entries_.size());
+        for (size_t i = 0; i < entries_.size(); ++i) {
+            ZipEntryInfo info;
+            info.name.assign(reinterpret_cast<const char*>(entries_[i].name.data()), entries_[i].name.size());
+            info.dataOffset = entries_[i].data;
+            info.packedSize = entries_[i].packed;
+            info.unpackedSize = entries_[i].unpacked;
+            info.method = entries_[i].method;
+            info.index = i;
+            infos.push_back(std::move(info));
+        }
+        const auto classified = classifyZipPackage(reader_, infos);
+        if (!classified.formatId.empty() && classified.formatId != "zip") {
+            result_.detectedFormat = classified.formatId;
+            result_.evidence.push_back(
+                {"zip_package_classification", 0, classified.formatId + ": " + classified.detail});
+        }
+        result_.diagnostics.insert(result_.diagnostics.end(),
+                                   classified.warnings.begin(), classified.warnings.end());
         return result_;
     }
 
@@ -529,9 +550,10 @@ public:
         result = makeRecoveryResult(candidate, validation, score(candidate, validation));
         if (!reader.physicalExtents(0, validation.validatedLength, result.candidate.extents, error)) return false;
         result.candidate.logicalSize = validation.validatedLength;
+        const std::string extension = validation.detectedFormat.empty() ? "zip" : validation.detectedFormat;
         return writeRecoveredFile(image, result.candidate.extents, validation.validatedLength, outputDirectory,
-                                  "recovered_" + std::to_string(candidate.startOffset) + ".zip", result.outputPath,
-                                  result.byteCount, error, &candidate.residentData, budget);
+                                  "recovered_" + std::to_string(candidate.startOffset) + "." + extension,
+                                  result.outputPath, result.byteCount, error, &candidate.residentData, budget);
     }
 protected:
     ValidationResult validateContent(const CandidateReader& reader) const override {

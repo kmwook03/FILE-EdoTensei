@@ -36,6 +36,7 @@ struct ValidationResult {
     ValidationState state = ValidationState::Invalid;
     int confidenceContribution = 0;
     uint64_t validatedLength = 0; // logical bytes, independent of physical placement
+    std::string detectedFormat;   // refined container subtype (e.g., docx, xlsx, pptx, hwpx)
     std::string stopReason;
     std::vector<Evidence> evidence;
     std::vector<std::string> diagnostics;
@@ -61,6 +62,7 @@ inline RecoveryResult makeRecoveryResult(const RecoveryCandidate& candidate,
                                         const ValidationResult& validation, int confidence) {
     RecoveryResult result;
     result.candidate = candidate;
+    if (!validation.detectedFormat.empty()) result.candidate.formatId = validation.detectedFormat;
     result.validationState = validation.state;
     result.validatedLength = validation.validatedLength;
     result.stopReason = validation.stopReason;
