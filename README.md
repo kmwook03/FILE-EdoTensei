@@ -32,34 +32,32 @@ ctest --test-dir build-sanitize --output-on-failure
 Tests use dependency-free C++ checks and deterministic fixtures produced by
 `test/generate_fixtures.py`. The fixtures cover mixed content, corrupt and
 truncated files, repeat runs, and a signature crossing the 1 MiB scan boundary.
-P0 tests also compare recovered SHA-256 hashes, exercise reversed and sparse NTFS
-extents and fragmented MFT records, and check deadlines with an injected clock.
-The reader tests cover physical offsets above 4 GiB using a sparse temporary file.
-P1 adds ZIP/ZIP64 CRC and stream verification, descriptor variants, resource
-limits, and ZIP recovery through NTFS extent mappings. Its ordinary regression
-fixtures are small. An opt-in test writes and recovers an actual, non-sparse
-archive larger than 4 GiB (allow at least 9 GiB of free temporary space):
+Core reader and budget tests also compare recovered SHA-256 hashes, exercise
+reversed and sparse NTFS extents and fragmented MFT records, and check deadlines
+with an injected clock. The reader tests cover physical offsets above 4 GiB
+using a sparse temporary file. ZIP/ZIP64 tests cover CRC and stream verification,
+descriptor variants, resource limits, and ZIP recovery through NTFS extent
+mappings, while two-fragment reassembly, Office/HWPX classification, FAT32/exFAT/GPT
+recovery, and format filtering each have dedicated unit and integration suites.
+An opt-in large-archive test writes and recovers an actual, non-sparse archive
+larger than 4 GiB (allow at least 9 GiB of free temporary space):
 
 ```bash
-python3 test/p1_large_zip.py ./app/FILEEdo --result /tmp/p1-large-result.json
+python3 test/p1_large_zip.py ./app/FILEEdo --result /tmp/large-zip-result.json
 ```
 
-P1 support details and validation measurements are in
-[`docs/p1-zip-validation.md`](docs/p1-zip-validation.md). P2 two-fragment raw
-ZIP reassembly details, search-cost measurements, and unresolved conditions are
-in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md). P3 Office
-(DOCX/XLSX/PPTX) and HWPX package classification details are in
-[`docs/p3-office-hwpx-classification.md`](docs/p3-office-hwpx-classification.md).
-P4 volume discovery (MBR/GPT) and FAT32/exFAT recovery details are in
-[`docs/p4-filesystem-recovery.md`](docs/p4-filesystem-recovery.md). P5 32 GB
-workload, budget allocation, and hardening measurements are in
-[`docs/p5-hardening-and-benchmark.md`](docs/p5-hardening-and-benchmark.md).
+Detailed verification records and measurements are in `docs/`:
+
+- [`docs/zip-validation.md`](docs/zip-validation.md): contiguous ZIP/ZIP64 validation and large-archive measurements
+- [`docs/zip-two-fragment-reassembly.md`](docs/zip-two-fragment-reassembly.md): two-fragment raw ZIP reassembly, search cost, and unresolved limits
+- [`docs/office-hwpx-classification.md`](docs/office-hwpx-classification.md): Office (`docx`, `xlsx`, `pptx`) and `hwpx` package classification
+- [`docs/filesystem-recovery.md`](docs/filesystem-recovery.md): direct/MBR/GPT volume discovery and FAT32/exFAT recovery
+- [`docs/workload-benchmark-and-hardening.md`](docs/workload-benchmark-and-hardening.md): 32 GB integrated workload, budget allocation, and cancellation latency
+- [`docs/benchmark.md`](docs/benchmark.md): sparse scanner throughput baseline
 
 For repeatable throughput measurements, generate sparse images with
 `python3 test/benchmark.py ./app/FILEEdo` or run the opt-in 32 GB mixed
 recovery workload with `python3 test/p5_workload.py ./app/FILEEdo`.
-Local baselines are recorded in [`docs/benchmark.md`](docs/benchmark.md) and
-[`docs/p5-hardening-and-benchmark.md`](docs/p5-hardening-and-benchmark.md).
 
 ## Usage
 ```bash

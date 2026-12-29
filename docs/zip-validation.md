@@ -1,10 +1,12 @@
-# P1: contiguous ZIP and ZIP64 recovery
+# Contiguous ZIP and ZIP64 validation
 
-P1 adds one ZIP module to the existing format registry. Discovery works in raw,
-NTFS and hybrid modes. Validation uses logical offsets through `CandidateReader`,
-so NTFS-provided extent mappings also work. Raw discovery still assumes a
-contiguous archive; raw fragment inference and document classification remain
-P2 and P3 work.
+This record documents the contiguous ZIP/ZIP64 validator in `FormatRegistry`.
+Discovery works in raw, filesystem, and hybrid modes. Validation uses logical
+offsets through `CandidateReader`, so filesystem-provided extent mappings also
+work. Two-fragment raw reassembly and Office/HWPX package classification are
+documented separately in
+[`zip-two-fragment-reassembly.md`](zip-two-fragment-reassembly.md) and
+[`office-hwpx-classification.md`](office-hwpx-classification.md).
 
 ## Supported records and extraction
 
@@ -44,8 +46,9 @@ before large metadata allocations and while expanding streams. The shared job
 deadline also covers parsing, CRC verification and extraction. A ZIP limit leaves
 the candidate `not_validated`, `skipped: true`, with a specific `zip_*_limit`
 stop reason. The job reports `complete: false` and exits 3, while unrelated
-candidates can continue. Candidate and match discovery caps retain P0 semantics.
-Report schema version 1 and existing format behavior are preserved.
+candidates can continue. Candidate and match discovery caps retain existing
+whole-job budget semantics. Report schema version 1 and existing format
+behavior are preserved.
 
 Damaged or truncated ZIPs and unsupported features are rejected without creating
 an output file. Warnings distinguish CRC/length disagreement, malformed records,
@@ -59,22 +62,22 @@ are not validated.
 ## Repeatable verification
 
 ```bash
-cmake -S . -B /tmp/fileedo-p1-release -DCMAKE_BUILD_TYPE=Release
-cmake --build /tmp/fileedo-p1-release -j 4
-ctest --test-dir /tmp/fileedo-p1-release --output-on-failure
+cmake -S . -B /tmp/fileedo-zip-release -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/fileedo-zip-release -j 4
+ctest --test-dir /tmp/fileedo-zip-release --output-on-failure
 
-cmake -S . -B /tmp/fileedo-p1-sanitize -DCMAKE_BUILD_TYPE=Debug \
+cmake -S . -B /tmp/fileedo-zip-sanitize -DCMAKE_BUILD_TYPE=Debug \
   -DFILEEDO_ENABLE_SANITIZERS=ON
-cmake --build /tmp/fileedo-p1-sanitize -j 4
-ctest --test-dir /tmp/fileedo-p1-sanitize --output-on-failure
+cmake --build /tmp/fileedo-zip-sanitize -j 4
+ctest --test-dir /tmp/fileedo-zip-sanitize --output-on-failure
 
 python3 test/p1_large_zip.py ./app/FILEEdo \
-  --result /tmp/fileedo-p1-large-result.json
+  --result /tmp/fileedo-large-zip-result.json
 ```
 
-Ordinary CTest includes the existing JPG, PNG, PDF and NTFS regressions plus P1
-unit and integration tests. P1 covers independent Python `zipfile` seekable and
-streaming writers, a second small fixture writer, Store/Deflate, signed/unsigned
+Ordinary CTest includes the existing JPG, PNG, PDF and NTFS regressions plus
+ZIP/ZIP64 unit and integration tests. The ZIP suite covers independent Python
+`zipfile` seekable and streaming writers, a second small fixture writer, Store/Deflate, signed/unsigned
 classic/ZIP64 descriptors, empty streams, comments, directory reordering, scan
 and descriptor boundaries, NTFS resident/reversed extents, stream corruption,
 malformed lengths/offsets, truncation, unsupported features and resource limits.

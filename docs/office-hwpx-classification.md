@@ -1,10 +1,10 @@
-# P3: Office (DOCX, XLSX, PPTX) and HWPX package classification
+# Office (DOCX, XLSX, PPTX) and HWPX package classification
 
-P3 adds bounded post-validation ZIP package classification (`classifyZipPackage`)
-and connects it across contiguous raw carving, P2 two-fragment raw reassembly,
-and NTFS metadata recovery. Every recovered document is still validated as a
-complete ZIP/ZIP64 container first and written as its exact original compressed
-bytes without unpacking payloads to disk.
+This record documents bounded post-validation ZIP package classification
+(`classifyZipPackage`) and its integration across contiguous raw carving,
+two-fragment raw reassembly, and filesystem metadata recovery. Every recovered
+document is still validated as a complete ZIP/ZIP64 container first and written
+as its exact original compressed bytes without unpacking payloads to disk.
 
 ## Classification rules
 
@@ -72,10 +72,10 @@ reads are performed.
 - `ZipCarver::recover` writes `recovered_<offset>.<ext>` with the classified
   extension and reports `"format": "<subtype>"` plus a
   `zip_package_classification` evidence item in JSONL schema version 1.
-- Raw contiguous carving, P2 two-fragment forward/reverse reassembly, and NTFS
-  metadata recovery all invoke the same `ZipCarver::validate` path, so all five
-  formats (`zip`, `docx`, `xlsx`, `pptx`, `hwpx`) share identical validation and
-  classification behavior.
+- Raw contiguous carving, two-fragment forward/reverse reassembly, and
+  filesystem metadata recovery all invoke the same `ZipCarver::validate` path,
+  so all five formats (`zip`, `docx`, `xlsx`, `pptx`, `hwpx`) share identical
+  validation and classification behavior.
 
 ## Verification and application-open note
 
@@ -92,7 +92,7 @@ ctest --test-dir build-sanitize --output-on-failure
 
 | Check | Result |
 | --- | --- |
-| Release CTest (`p3_unit`, `p3_integration`, plus P0/P1/P2/legacy) | 10/10 passed (4.18 s) |
+| Release CTest (classification suite plus existing regressions at verification time) | 10/10 passed (4.18 s) |
 | ASan + UBSan + LeakSanitizer CTest | 10/10 passed (9.96 s) |
 | Contiguous raw (`zip`, `docx`, `xlsx`, `pptx`, `hwpx` + JPG/PNG/PDF) | Whole-file SHA-256 identical, extensions/report exact |
 | Two-fragment forward & reverse reassembly (all 5 ZIP-family formats) | Whole-file SHA-256 identical, `raw_reassembled`, 2 extents |

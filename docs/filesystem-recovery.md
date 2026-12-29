@@ -1,9 +1,9 @@
-# P4: common volume discovery, FAT32, exFAT, and GPT support
+# Volume discovery (MBR/GPT) and FAT32/exFAT recovery
 
-P4 introduces common volume discovery (`VolumeScanner`) across direct
-superfloppy volumes, MBR primary partitions, and UEFI GPT partitions, adds
-native `Fat32Reader` and `ExfatReader` metadata recovery, and connects existing
-`NTFSReader` to the same volume slices.
+This record documents common volume discovery (`VolumeScanner`) across direct
+superfloppy volumes, MBR primary partitions, and UEFI GPT partitions, native
+`Fat32Reader` and `ExfatReader` metadata recovery, and integration of
+`NTFSReader` with the same volume slices.
 
 ## Volume discovery (`VolumeScanner`)
 
@@ -57,11 +57,11 @@ native `Fat32Reader` and `ExfatReader` metadata recovery, and connects existing
   found.
 - In `hybrid` mode, empty or newly quick-formatted FAT32/exFAT volumes (such as
   FAT32↔exFAT, FAT32↔FAT32, or exFAT↔exFAT) never exclude unallocated space:
-  raw scanning and P2 two-fragment reassembly run normally to recover surviving
+  raw scanning and two-fragment reassembly run normally to recover surviving
   contiguous and two-fragment files.
 - Validated metadata candidates (`ntfs_metadata`, `fat32_metadata`,
   `exfat_metadata`) win overlap ties against raw duplicates while sharing
-  `PhysicalCoverage` and P3 Office/HWPX classification.
+  `PhysicalCoverage` and Office/HWPX classification.
 
 ## Verification
 
@@ -78,7 +78,7 @@ ctest --test-dir build-sanitize --output-on-failure
 
 | Check | Result |
 | --- | --- |
-| Release CTest (`p4_unit`, `p4_integration`, plus P0–P3/legacy) | 12/12 passed (5.13 s) |
+| Release CTest (filesystem suite plus existing regressions at verification time) | 12/12 passed (5.13 s) |
 | ASan + UBSan + LeakSanitizer CTest | 12/12 passed (11.71 s) |
 | FAT32 direct / MBR / GPT / hybrid + real `mkfs.fat -F 32` + `mcopy` | Whole-file SHA-256 identical (`fat32_metadata`) |
 | exFAT direct / MBR / GPT / hybrid / Backup Boot + `NoFatChain` + FAT chain + deleted | Whole-file SHA-256 identical (`exfat_metadata`) |

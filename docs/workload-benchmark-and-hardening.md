@@ -1,9 +1,9 @@
-# P5: 32 GB integrated workload, budget allocation, and hardening
+# 32 GB integrated workload, budget allocation, and hardening
 
-P5 completes the renewal roadmap with scanner throughput optimization,
-signal-based cooperative cancellation, phase-aware budget allocation, format
-filtering, path-conflict hardening, additive JSONL resource reporting, and
-reproducible 32 GB (`32,000,000,000`-byte) workload verification.
+This record documents scanner throughput optimization, signal-based cooperative
+cancellation, phase-aware budget allocation, format filtering, path-conflict
+hardening, additive JSONL resource reporting, and reproducible 32 GB
+(`32,000,000,000`-byte) workload verification.
 
 ## Performance and operational hardening
 
@@ -46,7 +46,7 @@ USB flash drive; physical USB read speed depends on host controller and media).
 
 | Check | Result |
 | --- | --- |
-| Release CTest (`unit`, `p0`–`p5` unit & integration, `integration`) | 14/14 passed (5.79 s) |
+| Release CTest (full unit and integration test suite) | 14/14 passed (5.79 s) |
 | ASan + UBSan + LeakSanitizer CTest | 14/14 passed (11.56 s) |
 
 ### Integrated workloads (`test/p5_workload.py`)

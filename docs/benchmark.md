@@ -27,4 +27,4 @@ Recorded on Linux x86-64 (Intel Core i5-1135G7, GCC 13.3.0, Release build):
 Sparse zero-filled images measure raw scanner overhead only. For mixed dense and
 32 GB (`32,000,000,000`-byte) recovery workloads including validation,
 two-fragment reassembly, Office/HWPX classification, peak RSS, and cancellation
-latency, see [`docs/p5-hardening-and-benchmark.md`](p5-hardening-and-benchmark.md).
+latency, see [`docs/workload-benchmark-and-hardening.md`](workload-benchmark-and-hardening.md).

@@ -1,10 +1,11 @@
-# P2: two-fragment raw ZIP reassembly prototype
+# Two-fragment raw ZIP reassembly
 
-P2 adds a bounded raw two-fragment ZIP/ZIP64 reassembler (`ZipReassembler`) on
-top of P0 logical extents and P1 ZIP validation. It recovers two contiguous
-physical fragments in logical order—both forward (with gaps or other files
-between them) and reversed (second fragment physically before the first)—without
-accessing filesystem metadata, original files, hashes, or split maps.
+This record documents the bounded raw two-fragment ZIP/ZIP64 reassembler
+(`ZipReassembler`), built on logical extent reading and full ZIP validation. It
+recovers two contiguous physical fragments in logical order—both forward (with
+gaps or other files between them) and reversed (second fragment physically
+before the first)—without accessing filesystem metadata, original files, hashes,
+or split maps.
 
 ## Anchor indexing and pairing
 
@@ -14,17 +15,18 @@ accessing filesystem metadata, original files, hashes, or split maps.
 - Contiguous and metadata candidates are validated first. Anchors inside already
   validated ZIP extents are skipped so interior local headers of contiguous
   archives do not create redundant reassembly work.
-- For each uncovered EOCD anchor (`P_E`) with logical offset `E` and total
+- For each uncovered EOCD anchor (`offsetE`) with logical offset `E` and total
   length `L`, any byte at logical offset `y >= k` in fragment 2 lies at physical
-  offset `P_E - (E - y)`. A pair `(P1, P_E)` can form non-overlapping fragments
-  if and only if `P_E > P1 + E` (forward) or `P_E + (L - E) <= P1` (reverse).
+  offset `offsetE - (E - y)`. A pair `(offset1, offsetE)` can form
+  non-overlapping fragments if and only if `offsetE > offset1 + E` (forward) or
+  `offsetE + (L - E) <= offset1` (reverse).
 - When the Central Directory is intact in fragment 2 (`k <= D`), uncovered local
-  headers are indexed by `(method, flags, timestamp, nameLen)` to pair `P1` with
-  Entry 0 in O(1), then binary search over Central Directory entry offsets
+  headers are indexed by `(method, flags, timestamp, nameLen)` to pair `offset1`
+  with Entry 0 in O(1), then binary search over Central Directory entry offsets
   narrows the split point `k` to a single straddling entry (or local header).
 - When the split lies inside the Central Directory or ZIP64 end records
-  (`D < k <= E`), `P1` is derived from `zip.directory` / `zip.zip64_end` anchors
-  and verified across the split directory before full archive validation.
+  (`D < k <= E`), `offset1` is derived from `zip.directory` / `zip.zip64_end`
+  anchors and verified across the split directory before full archive validation.
 
 ## Split-point search and state reuse
 
@@ -38,7 +40,7 @@ accessing filesystem metadata, original files, hashes, or split maps.
   recent checkpoint). It then searches backwards from `k_fail` in 16-sector
   windows, cloning the prefix state with `inflateCopy` and reading an initial
   4 KiB fast-reject slice from fragment 2 before expanding the remainder.
-- **Full verification**: every candidate split must pass P1 `ZipCarver`
+- **Full verification**: every candidate split must pass full `ZipCarver`
   validation across all entries, CRCs, lengths, descriptors, central directory,
   and end records before publication. Partial or unverified ZIPs are never
   written to disk.
@@ -49,7 +51,7 @@ accessing filesystem metadata, original files, hashes, or split maps.
 | --- | --- | --- |
 | `--no-reassembly` | enabled | Disables two-fragment raw reassembly |
 | `--reassembly-max-anchors` | 200,000 | Anchor index cap (`reassembly_anchor_limit`) |
-| `--reassembly-max-hypotheses` | 10,000 | Total `(P1, P_E)` pair cap (`reassembly_hypothesis_limit`) |
+| `--reassembly-max-hypotheses` | 10,000 | Total `(offset1, offsetE)` pair cap (`reassembly_hypothesis_limit`) |
 | `--reassembly-max-probes` | 4,096 | Per-candidate split probes (`reassembly_probe_limit`) |
 | `--reassembly-max-reread` | 67,108,864 bytes | Per-candidate re-read bytes (`reassembly_reread_limit`) |
 | `--reassembly-candidate-time-ms` | 5,000 ms | Per-candidate time cap (`reassembly_candidate_time_limit`) |
@@ -68,10 +70,10 @@ marks the summary `complete: false` and returns exit code 3.
   unsigned), multi-entry archives, splits inside compressed payloads, splits
   inside local headers/extra fields, and splits inside the Central Directory or
   between ZIP64 EOCD and EOCD.
-- Out of scope for P2: three or more fragments, arbitrary non-sector-aligned
-  splits inside compressed data, splits inside the 4-byte `PK\x05\x06` EOCD
-  signature or trailing archive comment, and Office/HWPX subtype classification
-  (P3).
+- Out of scope: three or more fragments, arbitrary non-sector-aligned
+  splits inside compressed data, and splits inside the 4-byte `PK\x05\x06` EOCD
+  signature or trailing archive comment. Office/HWPX subtype classification is
+  documented in [`office-hwpx-classification.md`](office-hwpx-classification.md).
 - In long dynamic Huffman Deflate blocks with a full 32 KiB sliding window,
   garbage bytes past `k_true` can decode as valid symbols for several KiB before
   triggering `Z_DATA_ERROR` or `Z_STREAM_END`; backwards search still handles
@@ -94,7 +96,7 @@ Environment: Linux x86-64, GCC 13.3.0, zlib 1.3, Release build.
 
 | Check / Workload | Result |
 | --- | --- |
-| Release CTest (`unit`, `p0_*`, `p1_*`, `p2_*`, `integration`) | 8/8 passed (4.28 s) |
+| Release CTest (core, ZIP, reassembly, and legacy suites at verification time) | 8/8 passed (4.28 s) |
 | ASan + UBSan + LeakSanitizer CTest | 8/8 passed (9.40 s) |
 | 16 MiB Deflate (14.1 MiB packed, split at 75%) forward | 417 ms, 7 probes, 31.9 MiB read, max RSS 7,068 KiB, SHA-256 identical |
 | 16 MiB Deflate (14.1 MiB packed, split at 75%) reverse | 490 ms, 10 probes, 42.4 MiB read, SHA-256 identical |
@@ -102,5 +104,6 @@ Environment: Linux x86-64, GCC 13.3.0, zlib 1.3, Release build.
 | 16 MiB Store (16.8 MiB, split at 75%) reverse | 129 ms, 2 probes, 16.8 MiB read, SHA-256 identical |
 | 16 MiB Deflate with corrupt fragment 2 | 417 ms, 870 probes, stopped at `reassembly_reread_limit` (exit 3, 0 accepted) |
 
-These measurements validate the P2 prototype on local disk images; physical USB
-and 32 GB full-workload benchmarks remain P5 work.
+These measurements validate two-fragment reassembly on local disk images; for
+32 GB integrated workload benchmarks, see
+[`workload-benchmark-and-hardening.md`](workload-benchmark-and-hardening.md).
