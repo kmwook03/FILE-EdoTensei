@@ -1478,9 +1478,23 @@ ReassemblyOutcome ZipReassembler::reassemble(const ImageReader& image,
         ++outcome.stats.unresolved;
     };
 
+    const auto phaseStarted = budget ? budget->now() : WorkBudget::Clock::now();
+    auto phaseBudgetOk = [&]() -> bool {
+        if (budget && !budget->check()) return false;
+        if (limits.totalTimeLimit.count() > 0) {
+            const auto now = budget ? budget->now() : WorkBudget::Clock::now();
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - phaseStarted) >=
+                limits.totalTimeLimit) {
+                if (outcome.stopReason.empty()) outcome.stopReason = "reassembly_time_limit";
+                return false;
+            }
+        }
+        return true;
+    };
+
     bool hitHypothesisLimit = false;
     for (const auto& end : ends) {
-        if (budget && !budget->check()) break;
+        if (!phaseBudgetOk()) break;
         if (hitHypothesisLimit) break;
         if (claimed.overlaps({{end.physicalEndOffset, 22, false}})) continue;
 
@@ -1492,7 +1506,7 @@ ReassemblyOutcome ZipReassembler::reassemble(const ImageReader& image,
             if (it == localIndex.end()) continue;
 
             for (const auto& head : it->second) {
-                if (budget && !budget->check()) break;
+                if (!phaseBudgetOk()) break;
                 const uint64_t p1 = head.physicalOffset;
                 if (claimed.overlaps({{p1, 4, false}})) continue;
                 if (!nonOverlappingFragments(p1, end, image.size())) continue;
@@ -1578,7 +1592,7 @@ ReassemblyOutcome ZipReassembler::reassemble(const ImageReader& image,
             }
 
             for (uint64_t p1 : candidateP1s) {
-                if (budget && !budget->check()) break;
+                if (!phaseBudgetOk()) break;
                 if (claimed.overlaps({{p1, 4, false}})) continue;
                 if (!nonOverlappingFragments(p1, end, image.size())) continue;
                 if (outcome.stats.hypothesesTried >= limits.maximumHypotheses) {

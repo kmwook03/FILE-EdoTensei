@@ -13,15 +13,59 @@
 #include <tuple>
 #include <utility>
 
+namespace {
+bool formatInList(const std::vector<std::string>& list, const std::string& id) {
+    return std::find(list.begin(), list.end(), id) != list.end();
+}
+
+bool wantsRawFormat(const std::vector<std::string>& enabled, const std::string& rawFormatId) {
+    if (enabled.empty()) return true;
+    if (rawFormatId == "zip") {
+        return formatInList(enabled, "zip") || formatInList(enabled, "docx") ||
+               formatInList(enabled, "xlsx") || formatInList(enabled, "pptx") ||
+               formatInList(enabled, "hwpx");
+    }
+    return formatInList(enabled, rawFormatId);
+}
+
+bool wantsOutputFormat(const std::vector<std::string>& enabled, const std::string& finalFormatId) {
+    return enabled.empty() || formatInList(enabled, finalFormatId);
+}
+} // namespace
+
 FileCarver::FileCarver(CarverOptions options, WorkBudget::Now now)
     : options_(std::move(options)), budget_(options_.limits, std::move(now)), registry_(options_.zipLimits) {}
 
 bool FileCarver::initialize() {
+    std::error_code fsError;
+    if (std::filesystem::is_directory(options_.inputPath, fsError)) {
+        lastError_ = "input path is a directory";
+        return false;
+    }
     if (!image_.open(options_.inputPath, lastError_)) return false;
     scanner_.build(registry_.descriptors());
+
+    if (!options_.outputDirectory.empty()) {
+        fsError.clear();
+        if (std::filesystem::equivalent(options_.inputPath, options_.outputDirectory, fsError)) {
+            lastError_ = "output path refers to the input";
+            return false;
+        }
+        fsError.clear();
+        if (std::filesystem::exists(options_.outputDirectory, fsError) &&
+            !std::filesystem::is_directory(options_.outputDirectory, fsError)) {
+            lastError_ = "output path exists and is not a directory";
+            return false;
+        }
+    }
     if (!options_.reportPath.empty()) {
-        std::error_code error;
-        if (std::filesystem::equivalent(options_.inputPath, options_.reportPath, error)) {
+        fsError.clear();
+        if (std::filesystem::is_directory(options_.reportPath, fsError)) {
+            lastError_ = "report path is a directory";
+            return false;
+        }
+        fsError.clear();
+        if (std::filesystem::equivalent(options_.inputPath, options_.reportPath, fsError)) {
             lastError_ = "report path refers to the input";
             return false;
         }
@@ -31,12 +75,13 @@ bool FileCarver::initialize() {
 }
 
 bool FileCarver::scanRaw(std::vector<RecoveryCandidate>& candidates) {
-    constexpr size_t bufferSize = 1024 * 1024;
+    constexpr size_t bufferSize = 4 * 1024 * 1024;
     std::vector<uint8_t> buffer(bufferSize);
     uint64_t position = 0;
     summary_.rawScanPerformed = true;
     zipAnchors_ = {};
     scanner_.reset();
+    const bool wantZip = wantsRawFormat(options_.enabledFormats, "zip");
     while (position < image_.size() && budget_.discoveryAllowed()) {
         const size_t wanted = static_cast<size_t>(std::min<uint64_t>(bufferSize, image_.size() - position));
         size_t got = 0;
@@ -48,13 +93,14 @@ bool FileCarver::scanRaw(std::vector<RecoveryCandidate>& candidates) {
         summary_.rawScannedBytes = position;
         for (const auto& match : matches) {
             if (!budget_.check()) break;
-            if (options_.reassemblyLimits.enabled && match.metadata.patternId.rfind("zip.", 0) == 0) {
+            if (wantZip && options_.reassemblyLimits.enabled && match.metadata.patternId.rfind("zip.", 0) == 0) {
                 zipAnchors_.record(match.metadata.patternId, match.offset, options_.reassemblyLimits.maximumAnchors);
             }
             if (match.metadata.kind != PatternKind::Header) continue;
             const FormatCarver* carver = registry_.byIndex(match.metadata.formatIndex);
+            if (!carver || !wantsRawFormat(options_.enabledFormats, carver->descriptor().id)) continue;
             RecoveryCandidate candidate;
-            if (carver && carver->detect(match, candidate)) {
+            if (carver->detect(match, candidate)) {
                 if (!budget_.claimCandidate()) break;
                 candidates.push_back(std::move(candidate));
             }
@@ -70,6 +116,9 @@ bool FileCarver::processCandidates(std::vector<RecoveryCandidate>& candidates) {
     auto key = [](const RecoveryCandidate& c) {
         return std::tie(c.startOffset, c.formatId, c.method, c.logicalSize, c.extents, c.residentData);
     };
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const RecoveryCandidate& c) {
+        return !wantsRawFormat(options_.enabledFormats, c.formatId);
+    }), candidates.end());
     std::sort(candidates.begin(), candidates.end(), [&](const auto& a, const auto& b) { return key(a) < key(b); });
     candidates.erase(std::unique(candidates.begin(), candidates.end(), [&](const auto& a, const auto& b) {
         return key(a) == key(b);
@@ -138,10 +187,62 @@ bool FileCarver::processCandidates(std::vector<RecoveryCandidate>& candidates) {
         }
     }
 
-    if (summary_.rawScanPerformed && options_.reassemblyLimits.enabled && budget_.check()) {
+    auto publishRange = [&](size_t startIdx, size_t endIdx) -> bool {
+        for (size_t i = startIdx; i < endIdx; ++i) {
+            auto& item = evaluated[i];
+            RecoveryResult result = makeRecoveryResult(candidates[i], item.validation, item.score);
+            if (item.validation.validatedLength > 0) {
+                result.candidate.extents = item.extents;
+                result.candidate.logicalSize = item.validation.validatedLength;
+            }
+            if (item.suppressed) result.warnings.push_back("suppressed by stronger overlapping candidate");
+            const bool formatWanted = wantsOutputFormat(options_.enabledFormats, result.candidate.formatId);
+            if (!formatWanted) result.warnings.push_back("filtered out by --formats");
+            const bool eligible = (item.validation.state == ValidationState::Valid ||
+                                   item.validation.state == ValidationState::Truncated) &&
+                                  item.score >= options_.minimumConfidence && !item.suppressed && formatWanted;
+            if (!result.skipped && eligible) {
+                std::string error;
+                if (!item.carver->recover(image_, candidates[i], item.validation,
+                                         options_.outputDirectory, result, error, &budget_)) {
+                    if (!budget_.check()) {
+                        result.skipped = true;
+                        result.stopReason = toString(budget_.stopReason());
+                    } else {
+                        result.warnings.push_back(error);
+                        lastError_ = error;
+                        ++summary_.errors;
+                    }
+                } else {
+                    result.accepted = true;
+                    ++summary_.accepted;
+                    summary_.outputBytes += result.byteCount;
+                    std::cout << "[Saved] " << result.outputPath << " (confidence " << result.confidence << ")\n";
+                }
+            }
+            if (result.skipped) ++summary_.skipped;
+            if (!result.accepted) ++summary_.rejected;
+            if (!report_.writeResult(result, lastError_)) return false;
+        }
+        return true;
+    };
+
+    // Publish validated contiguous and metadata candidates first so reassembly cannot starve them.
+    const size_t initialCount = evaluated.size();
+    if (!publishRange(0, initialCount)) return false;
+
+    if (summary_.rawScanPerformed && options_.reassemblyLimits.enabled &&
+        wantsRawFormat(options_.enabledFormats, "zip") && budget_.check()) {
         const FormatCarver* zipCarver = registry_.byId("zip");
+        ReassemblyLimits phaseLimits = options_.reassemblyLimits;
+        if (phaseLimits.totalTimeLimit.count() == 0 && options_.limits.timeLimit.count() > 0) {
+            const auto remaining = budget_.remainingMilliseconds();
+            const auto reserve = std::min(remaining / 5, std::chrono::milliseconds(300000));
+            if (remaining > reserve) phaseLimits.totalTimeLimit = remaining - reserve;
+            else phaseLimits.totalTimeLimit = std::chrono::milliseconds(1);
+        }
         auto outcome = ZipReassembler::reassemble(image_, zipAnchors_, coverage["zip"], zipCarver,
-                                                  options_.zipLimits, options_.reassemblyLimits, &budget_);
+                                                  options_.zipLimits, phaseLimits, &budget_);
         reassemblyStats_ = outcome.stats;
         if (!outcome.ioError.empty()) {
             ++summary_.errors;
@@ -179,40 +280,7 @@ bool FileCarver::processCandidates(std::vector<RecoveryCandidate>& candidates) {
             candidates.push_back(std::move(pending.candidate));
             evaluated.push_back(std::move(item));
         }
-    }
-
-    for (size_t i = 0; i < evaluated.size(); ++i) {
-        auto& item = evaluated[i];
-        RecoveryResult result = makeRecoveryResult(candidates[i], item.validation, item.score);
-        if (item.validation.validatedLength > 0) {
-            result.candidate.extents = item.extents;
-            result.candidate.logicalSize = item.validation.validatedLength;
-        }
-        if (item.suppressed) result.warnings.push_back("suppressed by stronger overlapping candidate");
-        const bool eligible = (item.validation.state == ValidationState::Valid ||
-                               item.validation.state == ValidationState::Truncated) &&
-                              item.score >= options_.minimumConfidence && !item.suppressed;
-        if (!result.skipped && eligible) {
-            std::string error;
-            if (!item.carver->recover(image_, candidates[i], item.validation,
-                                     options_.outputDirectory, result, error, &budget_)) {
-                if (!budget_.check()) {
-                    result.skipped = true;
-                    result.stopReason = toString(budget_.stopReason());
-                } else {
-                    result.warnings.push_back(error);
-                    lastError_ = error;
-                    ++summary_.errors;
-                }
-            } else {
-                result.accepted = true;
-                ++summary_.accepted;
-                std::cout << "[Saved] " << result.outputPath << " (confidence " << result.confidence << ")\n";
-            }
-        }
-        if (result.skipped) ++summary_.skipped;
-        if (!result.accepted) ++summary_.rejected;
-        if (!report_.writeResult(result, lastError_)) return false;
+        if (!publishRange(initialCount, evaluated.size())) return false;
     }
     return true;
 }
@@ -320,6 +388,12 @@ bool FileCarver::startCarving() {
     summary_.discovered = budget_.candidateCount();
     summary_.matches = budget_.matchCount();
     summary_.elapsedMilliseconds = budget_.elapsedMilliseconds();
+    summary_.reassemblyAnchors = reassemblyStats_.anchors;
+    summary_.reassemblyHypotheses = reassemblyStats_.hypothesesTried;
+    summary_.reassemblyProbes = reassemblyStats_.splitProbes;
+    summary_.reassemblyRereadBytes = reassemblyStats_.rereadBytes;
+    summary_.reassemblyRecovered = reassemblyStats_.recovered;
+    summary_.reassemblyUnresolved = reassemblyStats_.unresolved;
     if (budget_.stopReason() != StopReason::None) summary_.stopReason = toString(budget_.stopReason());
     if (summary_.errors != 0 && summary_.stopReason.empty()) summary_.stopReason = "io_error";
     summary_.complete = summary_.errors == 0 && summary_.stopReason.empty();

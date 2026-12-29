@@ -26,10 +26,12 @@ void WorkBudget::reset() {
 
 bool WorkBudget::check() {
     if (hardStop_ != StopReason::None) return false;
-    if (cancelled_.load()) hardStop_ = StopReason::Cancelled;
-    else if (limits_.timeLimit.count() > 0 &&
-             std::chrono::duration_cast<std::chrono::milliseconds>(now_() - started_) >= limits_.timeLimit)
+    if (cancelled_.load() || (signalFlag_ != nullptr && *signalFlag_ != 0)) {
+        hardStop_ = StopReason::Cancelled;
+    } else if (limits_.timeLimit.count() > 0 &&
+               std::chrono::duration_cast<std::chrono::milliseconds>(now_() - started_) >= limits_.timeLimit) {
         hardStop_ = StopReason::TimeLimit;
+    }
     return hardStop_ == StopReason::None;
 }
 
@@ -69,4 +71,11 @@ StopReason WorkBudget::stopReason() const {
 uint64_t WorkBudget::elapsedMilliseconds() const {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now_() - started_).count();
     return elapsed > 0 ? static_cast<uint64_t>(elapsed) : 0;
+}
+
+std::chrono::milliseconds WorkBudget::remainingMilliseconds() const {
+    if (limits_.timeLimit.count() <= 0) return std::chrono::milliseconds(0);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now_() - started_);
+    if (elapsed >= limits_.timeLimit) return std::chrono::milliseconds(0);
+    return limits_.timeLimit - elapsed;
 }

@@ -19,6 +19,7 @@ struct ReassemblyLimits {
     uint64_t maximumSplitProbesPerCandidate = 4096;
     uint64_t maximumRereadBytesPerCandidate = 64ULL * 1024 * 1024;
     std::chrono::milliseconds timeLimitPerCandidate{5000};
+    std::chrono::milliseconds totalTimeLimit{0}; // zero uses automatic share of remaining global budget
     uint64_t maximumCheckpoints = 32;
 };
 

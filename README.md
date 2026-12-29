@@ -51,11 +51,15 @@ in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md). P3 Office
 (DOCX/XLSX/PPTX) and HWPX package classification details are in
 [`docs/p3-office-hwpx-classification.md`](docs/p3-office-hwpx-classification.md).
 P4 volume discovery (MBR/GPT) and FAT32/exFAT recovery details are in
-[`docs/p4-filesystem-recovery.md`](docs/p4-filesystem-recovery.md).
+[`docs/p4-filesystem-recovery.md`](docs/p4-filesystem-recovery.md). P5 32 GB
+workload, budget allocation, and hardening measurements are in
+[`docs/p5-hardening-and-benchmark.md`](docs/p5-hardening-and-benchmark.md).
 
-For repeatable throughput measurements, generate sparse images of selected sizes
-with `python3 test/benchmark.py ./app/FILEEdo`.
-The latest local baseline is recorded in `docs/benchmark.md`.
+For repeatable throughput measurements, generate sparse images with
+`python3 test/benchmark.py ./app/FILEEdo` or run the opt-in 32 GB mixed
+recovery workload with `python3 test/p5_workload.py ./app/FILEEdo`.
+Local baselines are recorded in [`docs/benchmark.md`](docs/benchmark.md) and
+[`docs/p5-hardening-and-benchmark.md`](docs/p5-hardening-and-benchmark.md).
 
 ## Usage
 ```bash
@@ -68,6 +72,7 @@ Available options are:
 --output <directory>       Recovery destination (default: current directory)
 --report <path>            Streaming JSON Lines report
 --mode raw|ntfs|fat32|exfat|fs|hybrid Recovery source (default: hybrid)
+--formats <csv>            Comma-separated formats (jpeg,png,pdf,zip,docx,xlsx,pptx,hwpx)
 --min-confidence <0-100>   Reject candidates below the threshold
 --time-limit <seconds>    Whole-job deadline (default: 7200; 0 disables)
 --max-candidates <count>  Discovery cap (default: 100000)
@@ -82,6 +87,7 @@ Available options are:
 --reassembly-max-probes <count> Max split probes per candidate (default: 4096)
 --reassembly-max-reread <bytes> Max re-read bytes per candidate (default: 64 MiB)
 --reassembly-candidate-time-ms <ms> Per-candidate time cap (default: 5000; 0 disables)
+--reassembly-time-limit <seconds> Reassembly phase cap (default: 0 = auto share)
 ```
 
 `hybrid` discovers direct volumes, MBR partitions, and UEFI GPT partitions,
@@ -97,9 +103,13 @@ validated and saved. The match cap counts all scanner patterns, including footer
 A zero count permits no candidates or matches. The deadline covers discovery,
 validation, and extraction. Completed files remain available; interrupted temporary
 outputs are removed. Checks are cooperative: blocking I/O, syncing, and final
-reporting can delay termination. Exit codes are 0 for a complete run, 1 for runtime
-errors, 2 for invalid arguments, and 3 for a budget-limited incomplete run.
-The two-hour limit is an execution budget, not a measured 32GB recovery guarantee.
+reporting can delay termination. `SIGINT`/`SIGTERM` triggers cooperative cancellation (`stop_reason: "cancelled"`,
+exit 3), removes in-flight temporary outputs, keeps already-published files, and
+flushes the JSONL summary. Already-validated contiguous and metadata files are
+published before two-fragment reassembly runs. Exit codes are 0 for a complete
+run, 1 for runtime errors, 2 for invalid arguments, and 3 for a budget-limited
+or cancelled incomplete run.
+The two-hour limit is an execution budget, not a measured physical-USB guarantee.
 
 ## Architecture
 
@@ -162,18 +172,20 @@ The final line is a summary with accepted, rejected, and error counts. Version 1
 fields keep their meaning; incompatible schema changes require a new
 `report_version`.
 Additional summary fields include `complete`, `stop_reason`, `skipped`, `discovered`,
-`matches`, `raw_scan_performed`, `raw_scan_complete`, `raw_scanned_bytes`, and
-`elapsed_ms`. `rejected` includes retained candidates that were not saved;
+`matches`, `raw_scan_performed`, `raw_scan_complete`, `raw_scanned_bytes`,
+`output_bytes`, `reassembly_anchors`, `reassembly_hypotheses`,
+`reassembly_probes`, `reassembly_reread_bytes`, `reassembly_recovered`,
+`reassembly_unresolved`, and `elapsed_ms`. `rejected` includes retained candidates that were not saved;
 `skipped` identifies those left unfinished. Candidates omitted by a discovery cap
 cannot be counted as known rejects. `discovered` counts retained discoveries before
 deduplication. A deadline or cancellation is not reported as source corruption;
 unfinished validation uses `not_validated`. Actual read failures use `io_error`.
 An empty stop reason indicates no recorded stop condition.
 ZIP resource limits use `zip_archive_size_limit`, `zip_entry_limit`,
-`zip_directory_size_limit`, or `zip_uncompressed_size_limit`. Two-fragment
-reassembly limits use `reassembly_anchor_limit`, `reassembly_hypothesis_limit`,
-`reassembly_probe_limit`, `reassembly_reread_limit`, or
-`reassembly_candidate_time_limit`. The candidate is
+`zip_directory_size_limit`, or `zip_uncompressed_size_limit`. Two-fragment reassembly limits use `reassembly_anchor_limit`,
+`reassembly_hypothesis_limit`, `reassembly_probe_limit`,
+`reassembly_reread_limit`, `reassembly_candidate_time_limit`, or
+`reassembly_time_limit`. The candidate is
 skipped and the job is incomplete (exit 3); other candidates can still finish.
 Unsupported ZIP features and invalid ZIP structures are rejected with specific
 warnings. Truncated ZIP candidates are never published as partial recoveries.

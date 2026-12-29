@@ -1,12 +1,22 @@
 # Scanner benchmark
 
-Recorded 2026-08-31 with the Debug build on the development container. Images
-were sparse, zero-filled files and therefore contained no candidates. Run the
-same workload with:
+Run the sparse scanner regression benchmark with:
 
 ```bash
 python3 test/benchmark.py ./app/FILEEdo
 ```
+
+## Release build (flat L1-resident transition table, 4 MiB scan buffer)
+
+Recorded on Linux x86-64 (Intel Core i5-1135G7, GCC 13.3.0, Release build):
+
+| Image size | Wall time | Throughput |
+| ---: | ---: | ---: |
+| 64 MiB | 0.152 s | 420.1 MiB/s |
+| 256 MiB | 0.606 s | 422.8 MiB/s |
+| 1024 MiB | 3.174 s | 322.7 MiB/s |
+
+## Historical Debug baseline (2026-08-31)
 
 | Image size | Wall time | Throughput |
 | ---: | ---: | ---: |
@@ -14,6 +24,7 @@ python3 test/benchmark.py ./app/FILEEdo
 | 256 MiB | 8.802 s | 29.1 MiB/s |
 | 1024 MiB | 35.291 s | 29.0 MiB/s |
 
-The stable rate is consistent with one scanner pass per input byte. This is a
-regression baseline, not a cross-machine performance claim. Candidate storage
-depends on signature density; the scan buffer itself remains fixed at 1 MiB.
+Sparse zero-filled images measure raw scanner overhead only. For mixed dense and
+32 GB (`32,000,000,000`-byte) recovery workloads including validation,
+two-fragment reassembly, Office/HWPX classification, peak RSS, and cancellation
+latency, see [`docs/p5-hardening-and-benchmark.md`](p5-hardening-and-benchmark.md).

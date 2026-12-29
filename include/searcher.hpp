@@ -1,11 +1,12 @@
 #pragma once
-#include <cstdint>
-#include <array>
-#include <cstddef>
-#include <string>
-#include <vector>
+
 #include "signature.hpp"
 #include "work_budget.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 struct PatternMetadata {
     size_t formatIndex;
@@ -27,15 +28,10 @@ public:
                                   WorkBudget* budget = nullptr, size_t* bytesProcessed = nullptr);
 
 private:
-    struct Node {
-        std::array<int, 256> next;
-        size_t fail;
-        std::vector<PatternMetadata> outputs;
-
-        Node();
-    };
-
-    std::vector<Node> nodes_;
+    std::vector<uint16_t> transitions16_; // bit 15 indicates outputs_[state] is non-empty
+    std::vector<uint32_t> transitions32_; // fallback when state count > 32767 (bit 31 = hasOutput)
+    std::vector<std::vector<PatternMetadata>> outputs_;
+    bool use16_ = false;
     size_t state_ = 0;
     uint64_t nextOffset_ = 0;
     bool streaming_ = false;

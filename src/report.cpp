@@ -81,9 +81,16 @@ bool JsonlReport::writeSummary(const CarvingSummary& summary, std::string& error
             << summary.accepted << ",\"rejected\":" << summary.rejected << ",\"errors\":" << summary.errors
             << ",\"skipped\":" << summary.skipped << ",\"discovered\":" << summary.discovered
             << ",\"matches\":" << summary.matches << ",\"raw_scanned_bytes\":" << summary.rawScannedBytes
+            << ",\"output_bytes\":" << summary.outputBytes
             << ",\"raw_scan_performed\":" << (summary.rawScanPerformed ? "true" : "false")
             << ",\"raw_scan_complete\":" << (summary.rawScanComplete ? "true" : "false")
             << ",\"elapsed_ms\":" << summary.elapsedMilliseconds
+            << ",\"reassembly_anchors\":" << summary.reassemblyAnchors
+            << ",\"reassembly_hypotheses\":" << summary.reassemblyHypotheses
+            << ",\"reassembly_probes\":" << summary.reassemblyProbes
+            << ",\"reassembly_reread_bytes\":" << summary.reassemblyRereadBytes
+            << ",\"reassembly_recovered\":" << summary.reassemblyRecovered
+            << ",\"reassembly_unresolved\":" << summary.reassemblyUnresolved
             << ",\"complete\":" << (summary.complete ? "true" : "false")
             << ",\"stop_reason\":\"" << escape(summary.stopReason) << "\"}\n";
     stream_.flush();

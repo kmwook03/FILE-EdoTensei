@@ -84,7 +84,14 @@ struct CarvingSummary {
     uint64_t discovered = 0;
     uint64_t matches = 0;
     uint64_t rawScannedBytes = 0;
+    uint64_t outputBytes = 0;
     uint64_t elapsedMilliseconds = 0;
+    uint64_t reassemblyAnchors = 0;
+    uint64_t reassemblyHypotheses = 0;
+    uint64_t reassemblyProbes = 0;
+    uint64_t reassemblyRereadBytes = 0;
+    uint64_t reassemblyRecovered = 0;
+    uint64_t reassemblyUnresolved = 0;
     bool rawScanPerformed = false;
     bool rawScanComplete = false;
     bool complete = false;

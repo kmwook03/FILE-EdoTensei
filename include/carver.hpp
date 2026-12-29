@@ -21,6 +21,7 @@ struct CarverOptions {
     WorkLimits limits;
     ZipLimits zipLimits;
     ReassemblyLimits reassemblyLimits;
+    std::vector<std::string> enabledFormats; // empty means all supported formats
 };
 
 class FileCarver {
@@ -32,6 +33,7 @@ public:
     const CarvingSummary& summary() const { return summary_; }
     const ReassemblyStats& reassemblyStats() const { return reassemblyStats_; }
     void cancel() { budget_.cancel(); }
+    void setSignalFlag(const volatile std::sig_atomic_t* flag) { budget_.setSignalFlag(flag); }
 
 private:
     bool scanRaw(std::vector<RecoveryCandidate>& candidates);

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <functional>
 
@@ -28,11 +29,13 @@ public:
     bool claimMatch();
     void stopDiscovery(StopReason reason);
     void cancel() { cancelled_.store(true); }
+    void setSignalFlag(const volatile std::sig_atomic_t* flag) { signalFlag_ = flag; }
     StopReason stopReason() const;
     uint64_t candidateCount() const { return candidates_; }
     uint64_t matchCount() const { return matches_; }
     uint64_t elapsedMilliseconds() const;
     Clock::time_point now() const { return now_(); }
+    std::chrono::milliseconds remainingMilliseconds() const;
 
 private:
     WorkLimits limits_;
@@ -41,6 +44,7 @@ private:
     StopReason hardStop_ = StopReason::None;
     StopReason discoveryStop_ = StopReason::None;
     std::atomic<bool> cancelled_{false};
+    const volatile std::sig_atomic_t* signalFlag_ = nullptr;
     uint64_t candidates_ = 0;
     uint64_t matches_ = 0;
 };
