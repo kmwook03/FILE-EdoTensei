@@ -20,6 +20,7 @@ class NTFSReader {
 public:
     bool openImage(const std::string& path, std::string& error, WorkBudget* budget = nullptr);
     bool detectVolume(std::string& error);
+    bool detectVolumeAt(uint64_t offset, uint64_t length, std::string& error);
     std::vector<RecoveryCandidate> findDeletedFiles(std::string& error, const FormatRegistry& registry);
 
     static bool parseDataRuns(const uint8_t* data, size_t size,

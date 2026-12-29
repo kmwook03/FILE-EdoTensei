@@ -50,6 +50,8 @@ ZIP reassembly details, search-cost measurements, and unresolved conditions are
 in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md). P3 Office
 (DOCX/XLSX/PPTX) and HWPX package classification details are in
 [`docs/p3-office-hwpx-classification.md`](docs/p3-office-hwpx-classification.md).
+P4 volume discovery (MBR/GPT) and FAT32/exFAT recovery details are in
+[`docs/p4-filesystem-recovery.md`](docs/p4-filesystem-recovery.md).
 
 For repeatable throughput measurements, generate sparse images of selected sizes
 with `python3 test/benchmark.py ./app/FILEEdo`.
@@ -65,7 +67,7 @@ Available options are:
 ```text
 --output <directory>       Recovery destination (default: current directory)
 --report <path>            Streaming JSON Lines report
---mode raw|ntfs|hybrid     Recovery source (default: hybrid)
+--mode raw|ntfs|fat32|exfat|fs|hybrid Recovery source (default: hybrid)
 --min-confidence <0-100>   Reject candidates below the threshold
 --time-limit <seconds>    Whole-job deadline (default: 7200; 0 disables)
 --max-candidates <count>  Discovery cap (default: 100000)
@@ -82,10 +84,13 @@ Available options are:
 --reassembly-candidate-time-ms <ms> Per-candidate time cap (default: 5000; 0 disables)
 ```
 
-`hybrid` detects an NTFS VBR at byte zero or in an MBR partition and also runs
-raw carving. If NTFS is not detected it falls back to raw recovery. Explicit
-`ntfs` mode fails on unsupported input. Prefer image files during development;
-only use `sudo` when direct access to a block device is necessary.
+`hybrid` discovers direct volumes, MBR partitions, and UEFI GPT partitions,
+runs NTFS, FAT32, and exFAT metadata recovery where detected, and also runs raw
+carving plus two-fragment ZIP reassembly. If no filesystem is detected (or a
+quick-formatted filesystem has an empty directory) it falls back seamlessly to
+raw recovery without excluding unallocated space. Explicit `ntfs`, `fat32`,
+`exfat`, and `fs` modes fail on unsupported input. Prefer image files during
+development; only use `sudo` when direct access to a block device is necessary.
 
 Candidate and match caps stop discovery while retained candidates can still be
 validated and saved. The match cap counts all scanner patterns, including footers.
@@ -127,10 +132,15 @@ The two-hour limit is an execution budget, not a measured 32GB recovery guarante
 - Accepted content is written completely to a temporary file, synced, and
   atomically renamed. Existing output is never overwritten; `_1`, `_2`, and so
   on are selected deterministically.
-- NTFS parsing validates volume geometry and arithmetic, applies MFT update
-  sequence fixups, bounds-checks attributes and data runs, and supports resident,
-  nonresident, fragmented, and sparse unnamed data streams. Metadata-derived
-  extent streams are validated by the same format modules as raw candidates.
+- `VolumeScanner` discovers direct volumes, MBR primary partitions, and UEFI GPT
+  partitions (verifying header/array CRC32 with Backup GPT fallback).
+- NTFS, FAT32, and exFAT readers validate volume geometry and arithmetic,
+  guard against loops/overflows/corrupt checksums (including MFT fixups, exFAT
+  11-sector boot checksums with backup boot fallback, and exFAT entry-set
+  checksums), and support active/deleted records, fragmented cluster chains,
+  exFAT `NoFatChain`, and sparse tails. Metadata-derived extent streams are
+  validated by the same format modules (including Office/HWPX classification)
+  as raw candidates.
 
 The extension point for a new format is `FormatCarver`: add stable header and
 structural patterns, implement `validateContent` using logical reads, then register the

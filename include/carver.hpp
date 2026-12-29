@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-enum class RecoveryMode { Raw, Ntfs, Hybrid };
+enum class RecoveryMode { Raw, Ntfs, Fat32, Exfat, Filesystem, Hybrid };
 
 struct CarverOptions {
     std::string inputPath;

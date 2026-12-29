@@ -1,6 +1,8 @@
 #include "carver.hpp"
 
 #include "disk_io.hpp"
+#include "fs_readers.hpp"
+#include "volume.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -224,25 +226,93 @@ bool FileCarver::startCarving() {
     image_.setBudget(&budget_);
     std::vector<RecoveryCandidate> candidates;
     bool discoveryOk = true;
-    bool ntfsDetected = false;
-    if (options_.mode != RecoveryMode::Raw && budget_.discoveryAllowed()) {
+    const bool runMetadata = options_.mode != RecoveryMode::Raw;
+    const bool runRaw = options_.mode == RecoveryMode::Raw || options_.mode == RecoveryMode::Hybrid;
+    if (runMetadata && budget_.discoveryAllowed()) {
+        const bool wantNtfs = options_.mode == RecoveryMode::Ntfs ||
+                              options_.mode == RecoveryMode::Filesystem ||
+                              options_.mode == RecoveryMode::Hybrid;
+        const bool wantFat32 = options_.mode == RecoveryMode::Fat32 ||
+                               options_.mode == RecoveryMode::Filesystem ||
+                               options_.mode == RecoveryMode::Hybrid;
+        const bool wantExfat = options_.mode == RecoveryMode::Exfat ||
+                               options_.mode == RecoveryMode::Filesystem ||
+                               options_.mode == RecoveryMode::Hybrid;
+
+        std::string volumeWarning;
+        const auto slices = VolumeScanner::discover(image_, volumeWarning);
+        bool ntfsDetected = false;
+        bool fat32Detected = false;
+        bool exfatDetected = false;
+        std::string lastFsError;
+
         NTFSReader ntfs;
-        std::string ntfsError;
-        if (ntfs.openImage(options_.inputPath, ntfsError, &budget_)) {
-            ntfsDetected = ntfs.detectVolume(ntfsError);
-            if (ntfsDetected) {
-                auto metadataCandidates = ntfs.findDeletedFiles(ntfsError, registry_);
-                candidates.insert(candidates.end(), std::make_move_iterator(metadataCandidates.begin()),
-                                  std::make_move_iterator(metadataCandidates.end()));
-                if (!ntfsError.empty() && budget_.check()) { lastError_ = ntfsError; discoveryOk = false; }
+        bool ntfsOpened = false;
+        if (wantNtfs) {
+            ntfsOpened = ntfs.openImage(options_.inputPath, lastFsError, &budget_);
+        }
+
+        for (const auto& slice : slices) {
+            if (!budget_.discoveryAllowed()) break;
+            if (wantNtfs && ntfsOpened) {
+                std::string err;
+                if (ntfs.detectVolumeAt(slice.offset, slice.length, err)) {
+                    ntfsDetected = true;
+                    auto found = ntfs.findDeletedFiles(err, registry_);
+                    candidates.insert(candidates.end(), std::make_move_iterator(found.begin()),
+                                      std::make_move_iterator(found.end()));
+                    if (!err.empty() && budget_.check()) { lastError_ = err; discoveryOk = false; }
+                    continue;
+                }
+                if (!err.empty()) lastFsError = err;
+            }
+            if (wantExfat) {
+                ExfatReader exfat;
+                std::string err;
+                if (exfat.detectVolumeAt(image_, slice.offset, slice.length, err)) {
+                    exfatDetected = true;
+                    auto found = exfat.findCandidates(image_, registry_, err, &budget_);
+                    candidates.insert(candidates.end(), std::make_move_iterator(found.begin()),
+                                      std::make_move_iterator(found.end()));
+                    if (!err.empty() && budget_.check()) { lastError_ = err; discoveryOk = false; }
+                    continue;
+                }
+                if (!err.empty()) lastFsError = err;
+            }
+            if (wantFat32) {
+                Fat32Reader fat32;
+                std::string err;
+                if (fat32.detectVolumeAt(image_, slice.offset, slice.length, err)) {
+                    fat32Detected = true;
+                    auto found = fat32.findCandidates(image_, registry_, err, &budget_);
+                    candidates.insert(candidates.end(), std::make_move_iterator(found.begin()),
+                                      std::make_move_iterator(found.end()));
+                    if (!err.empty() && budget_.check()) { lastError_ = err; discoveryOk = false; }
+                    continue;
+                }
+                if (!err.empty()) lastFsError = err;
             }
         }
-        if (options_.mode == RecoveryMode::Ntfs && !ntfsDetected && budget_.check()) {
-            lastError_ = ntfsError.empty() ? "no supported NTFS volume found" : ntfsError;
-            discoveryOk = false;
+
+        if (budget_.check()) {
+            if (options_.mode == RecoveryMode::Ntfs && !ntfsDetected) {
+                lastError_ = lastFsError.empty() ? "no supported NTFS volume found" : lastFsError;
+                discoveryOk = false;
+            } else if (options_.mode == RecoveryMode::Fat32 && !fat32Detected) {
+                lastError_ = lastFsError.empty() ? "no supported FAT32 volume found" : lastFsError;
+                discoveryOk = false;
+            } else if (options_.mode == RecoveryMode::Exfat && !exfatDetected) {
+                lastError_ = lastFsError.empty() ? "no supported exFAT volume found" : lastFsError;
+                discoveryOk = false;
+            } else if (options_.mode == RecoveryMode::Filesystem &&
+                       !ntfsDetected && !fat32Detected && !exfatDetected) {
+                lastError_ = !volumeWarning.empty() ? volumeWarning
+                             : (lastFsError.empty() ? "no supported filesystem volume found" : lastFsError);
+                discoveryOk = false;
+            }
         }
     }
-    if (options_.mode != RecoveryMode::Ntfs && budget_.discoveryAllowed() && !scanRaw(candidates) && budget_.check())
+    if (runRaw && budget_.discoveryAllowed() && !scanRaw(candidates) && budget_.check())
         discoveryOk = false;
     if (!discoveryOk) ++summary_.errors;
     if (!processCandidates(candidates)) ++summary_.errors;

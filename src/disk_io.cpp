@@ -76,6 +76,22 @@ bool NTFSReader::parseBootSector(uint64_t offset, std::string& error) {
     return true;
 }
 
+bool NTFSReader::detectVolumeAt(uint64_t offset, uint64_t length, std::string& error) {
+    error.clear();
+    detected_ = false;
+    if (offset > image_.size() || length < 512 || length > image_.size() - offset) {
+        error = "NTFS volume bounds outside image";
+        return false;
+    }
+    if (!parseBootSector(offset, error)) return false;
+    if (mftOffset_ >= offset + length) {
+        detected_ = false;
+        error = "NTFS MFT outside volume slice";
+        return false;
+    }
+    return true;
+}
+
 bool NTFSReader::detectVolume(std::string& error) {
     error.clear();
     if (parseBootSector(0, error)) return true;

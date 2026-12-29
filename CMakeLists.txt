@@ -22,6 +22,9 @@ set(CORE_SOURCES
     src/io.cpp
     src/report.cpp
     src/disk_io.cpp
+    src/volume.cpp
+    src/fat32_reader.cpp
+    src/exfat_reader.cpp
     src/candidate_reader.cpp
     src/work_budget.cpp
     src/zip_carver.cpp
@@ -54,11 +57,14 @@ if(BUILD_TESTING)
     target_link_libraries(FILEEdoP2Tests PRIVATE FILEEdoCore)
     add_executable(FILEEdoP3Tests test/p3_tests.cpp)
     target_link_libraries(FILEEdoP3Tests PRIVATE FILEEdoCore)
+    add_executable(FILEEdoP4Tests test/p4_tests.cpp)
+    target_link_libraries(FILEEdoP4Tests PRIVATE FILEEdoCore)
     add_test(NAME unit COMMAND FILEEdoTests)
     add_test(NAME p0_unit COMMAND FILEEdoP0Tests)
     add_test(NAME p1_unit COMMAND FILEEdoP1Tests)
     add_test(NAME p2_unit COMMAND FILEEdoP2Tests)
     add_test(NAME p3_unit COMMAND FILEEdoP3Tests)
+    add_test(NAME p4_unit COMMAND FILEEdoP4Tests)
     add_test(NAME p0_integration COMMAND ${PYTHON_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test/p0_integration.py $<TARGET_FILE:FILEEdo>)
     add_test(NAME p1_integration COMMAND ${PYTHON_EXECUTABLE}
@@ -70,6 +76,9 @@ if(BUILD_TESTING)
     add_test(NAME p3_integration COMMAND ${PYTHON_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test/p3_integration.py $<TARGET_FILE:FILEEdo>)
     set_tests_properties(p3_integration PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+    add_test(NAME p4_integration COMMAND ${PYTHON_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test/p4_integration.py $<TARGET_FILE:FILEEdo>)
+    set_tests_properties(p4_integration PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
     add_test(NAME integration
         COMMAND ${CMAKE_COMMAND}
             -DPROGRAM=$<TARGET_FILE:FILEEdo>

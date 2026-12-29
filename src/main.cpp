@@ -12,7 +12,7 @@ void usage(const char* program) {
               << "Options:\n"
               << "  --output <directory>       Recovery destination (default: current directory)\n"
               << "  --report <path>            Write a JSON Lines recovery report\n"
-              << "  --mode raw|ntfs|hybrid     Recovery source (default: hybrid)\n"
+              << "  --mode raw|ntfs|fat32|exfat|fs|hybrid Recovery source (default: hybrid)\n"
               << "  --min-confidence <0-100>   Filter low-confidence candidates\n"
               << "  --time-limit <seconds>    Whole-job deadline (default: 7200; 0 disables)\n"
               << "  --max-candidates <count>  Discovery cap (default: 100000)\n"
@@ -45,6 +45,9 @@ bool parseArguments(int argc, char* argv[], CarverOptions& options, std::string&
             const std::string mode = v;
             if (mode == "raw") options.mode = RecoveryMode::Raw;
             else if (mode == "ntfs") options.mode = RecoveryMode::Ntfs;
+            else if (mode == "fat32") options.mode = RecoveryMode::Fat32;
+            else if (mode == "exfat") options.mode = RecoveryMode::Exfat;
+            else if (mode == "fs") options.mode = RecoveryMode::Filesystem;
             else if (mode == "hybrid") options.mode = RecoveryMode::Hybrid;
             else { error = "invalid mode: " + mode; return false; }
         } else if (argument == "--min-confidence") {
