@@ -4,6 +4,7 @@
 #include "io.hpp"
 #include "report.hpp"
 #include "searcher.hpp"
+#include "zip_reassembler.hpp"
 
 #include <cstdint>
 #include <string>
@@ -19,6 +20,7 @@ struct CarverOptions {
     int minimumConfidence = 0;
     WorkLimits limits;
     ZipLimits zipLimits;
+    ReassemblyLimits reassemblyLimits;
 };
 
 class FileCarver {
@@ -28,6 +30,7 @@ public:
     bool startCarving();
     const std::string& lastError() const { return lastError_; }
     const CarvingSummary& summary() const { return summary_; }
+    const ReassemblyStats& reassemblyStats() const { return reassemblyStats_; }
     void cancel() { budget_.cancel(); }
 
 private:
@@ -41,5 +44,7 @@ private:
     Searcher scanner_;
     JsonlReport report_;
     CarvingSummary summary_;
+    ZipAnchorIndex zipAnchors_;
+    ReassemblyStats reassemblyStats_;
     std::string lastError_;
 };

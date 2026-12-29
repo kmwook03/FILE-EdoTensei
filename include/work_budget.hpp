@@ -32,6 +32,7 @@ public:
     uint64_t candidateCount() const { return candidates_; }
     uint64_t matchCount() const { return matches_; }
     uint64_t elapsedMilliseconds() const;
+    Clock::time_point now() const { return now_(); }
 
 private:
     WorkLimits limits_;

@@ -20,7 +20,13 @@ void usage(const char* program) {
     std::cerr << "  --zip-max-size <bytes>    ZIP archive cap (default: 64 GiB)\n"
               << "  --zip-max-entries <count> ZIP entry cap (default: 100000)\n"
               << "  --zip-max-directory <bytes> ZIP metadata cap (default: 64 MiB)\n"
-              << "  --zip-max-uncompressed <bytes> ZIP expanded total cap (default: 128 GiB)\n";
+              << "  --zip-max-uncompressed <bytes> ZIP expanded total cap (default: 128 GiB)\n"
+              << "  --no-reassembly           Disable two-fragment raw ZIP reassembly\n"
+              << "  --reassembly-max-anchors <count> Max ZIP anchors indexed (default: 200000)\n"
+              << "  --reassembly-max-hypotheses <count> Max fragment pair hypotheses (default: 10000)\n"
+              << "  --reassembly-max-probes <count> Max split probes per candidate (default: 4096)\n"
+              << "  --reassembly-max-reread <bytes> Max re-read bytes per candidate (default: 64 MiB)\n"
+              << "  --reassembly-candidate-time-ms <ms> Per-candidate time cap (default: 5000; 0 disables)\n";
 }
 
 bool parseArguments(int argc, char* argv[], CarverOptions& options, std::string& error) {
@@ -50,9 +56,14 @@ bool parseArguments(int argc, char* argv[], CarverOptions& options, std::string&
                 error = "minimum confidence must be an integer from 0 to 100"; return false;
             }
             options.minimumConfidence = static_cast<int>(parsed);
+        } else if (argument == "--no-reassembly") {
+            options.reassemblyLimits.enabled = false;
         } else if (argument == "--time-limit" || argument == "--max-candidates" || argument == "--max-matches" ||
                    argument == "--zip-max-size" || argument == "--zip-max-entries" ||
-                   argument == "--zip-max-directory" || argument == "--zip-max-uncompressed") {
+                   argument == "--zip-max-directory" || argument == "--zip-max-uncompressed" ||
+                   argument == "--reassembly-max-anchors" || argument == "--reassembly-max-hypotheses" ||
+                   argument == "--reassembly-max-probes" || argument == "--reassembly-max-reread" ||
+                   argument == "--reassembly-candidate-time-ms") {
             const char* v = value(argument.c_str()); if (!v) return false;
             const std::string text(v);
             uint64_t number = 0;
@@ -69,7 +80,16 @@ bool parseArguments(int argc, char* argv[], CarverOptions& options, std::string&
             else if (argument == "--zip-max-size") options.zipLimits.maximumArchiveSize = number;
             else if (argument == "--zip-max-entries") options.zipLimits.maximumEntries = number;
             else if (argument == "--zip-max-directory") options.zipLimits.maximumDirectorySize = number;
-            else options.zipLimits.maximumUncompressedSize = number;
+            else if (argument == "--zip-max-uncompressed") options.zipLimits.maximumUncompressedSize = number;
+            else if (argument == "--reassembly-max-anchors") options.reassemblyLimits.maximumAnchors = number;
+            else if (argument == "--reassembly-max-hypotheses") options.reassemblyLimits.maximumHypotheses = number;
+            else if (argument == "--reassembly-max-probes") options.reassemblyLimits.maximumSplitProbesPerCandidate = number;
+            else if (argument == "--reassembly-max-reread") options.reassemblyLimits.maximumRereadBytesPerCandidate = number;
+            else {
+                const auto maximum = std::chrono::milliseconds::max().count();
+                if (number > static_cast<uint64_t>(maximum)) { error = "candidate time limit is too large"; return false; }
+                options.reassemblyLimits.timeLimitPerCandidate = std::chrono::milliseconds(number);
+            }
         } else if (argument == "--help" || argument == "-h") {
             usage(argv[0]); std::exit(0);
         } else if (!argument.empty() && argument[0] == '-') {

@@ -33,6 +33,7 @@ bool FileCarver::scanRaw(std::vector<RecoveryCandidate>& candidates) {
     std::vector<uint8_t> buffer(bufferSize);
     uint64_t position = 0;
     summary_.rawScanPerformed = true;
+    zipAnchors_ = {};
     scanner_.reset();
     while (position < image_.size() && budget_.discoveryAllowed()) {
         const size_t wanted = static_cast<size_t>(std::min<uint64_t>(bufferSize, image_.size() - position));
@@ -45,6 +46,9 @@ bool FileCarver::scanRaw(std::vector<RecoveryCandidate>& candidates) {
         summary_.rawScannedBytes = position;
         for (const auto& match : matches) {
             if (!budget_.check()) break;
+            if (options_.reassemblyLimits.enabled && match.metadata.patternId.rfind("zip.", 0) == 0) {
+                zipAnchors_.record(match.metadata.patternId, match.offset, options_.reassemblyLimits.maximumAnchors);
+            }
             if (match.metadata.kind != PatternKind::Header) continue;
             const FormatCarver* carver = registry_.byIndex(match.metadata.formatIndex);
             RecoveryCandidate candidate;
@@ -55,6 +59,7 @@ bool FileCarver::scanRaw(std::vector<RecoveryCandidate>& candidates) {
         }
         if (processed != got) break;
     }
+    zipAnchors_.finalize();
     summary_.rawScanComplete = position == image_.size() && budget_.discoveryAllowed();
     return true;
 }
@@ -131,6 +136,49 @@ bool FileCarver::processCandidates(std::vector<RecoveryCandidate>& candidates) {
         }
     }
 
+    if (summary_.rawScanPerformed && options_.reassemblyLimits.enabled && budget_.check()) {
+        const FormatCarver* zipCarver = registry_.byId("zip");
+        auto outcome = ZipReassembler::reassemble(image_, zipAnchors_, coverage["zip"], zipCarver,
+                                                  options_.zipLimits, options_.reassemblyLimits, &budget_);
+        reassemblyStats_ = outcome.stats;
+        if (!outcome.ioError.empty()) {
+            ++summary_.errors;
+            if (lastError_.empty()) lastError_ = outcome.ioError;
+            if (summary_.stopReason.empty()) summary_.stopReason = "io_error";
+        }
+        if (!outcome.stopReason.empty() && summary_.stopReason.empty()) {
+            summary_.stopReason = outcome.stopReason;
+        }
+        auto& zipCoverage = coverage["zip"];
+        for (auto& found : outcome.recovered) {
+            Evaluated item;
+            item.carver = zipCarver;
+            item.validation = std::move(found.validation);
+            item.extents = found.candidate.extents;
+            item.score = zipCarver ? zipCarver->score(found.candidate, item.validation) : 0;
+            if (zipCoverage.overlaps(item.extents)) {
+                item.suppressed = true;
+            } else if (!zipCoverage.add(item.extents)) {
+                item.validation.state = ValidationState::Invalid;
+                item.validation.diagnostics.push_back("physical extent overflow");
+            }
+            candidates.push_back(std::move(found.candidate));
+            evaluated.push_back(std::move(item));
+        }
+        for (auto& pending : outcome.unresolved) {
+            Evaluated item;
+            item.carver = zipCarver;
+            item.validation.state = ValidationState::NotValidated;
+            item.validation.stopReason = pending.stopReason;
+            item.validation.diagnostics.push_back(pending.detail);
+            if (!pending.stopReason.empty() && summary_.stopReason.empty()) {
+                summary_.stopReason = pending.stopReason;
+            }
+            candidates.push_back(std::move(pending.candidate));
+            evaluated.push_back(std::move(item));
+        }
+    }
+
     for (size_t i = 0; i < evaluated.size(); ++i) {
         auto& item = evaluated[i];
         RecoveryResult result = makeRecoveryResult(candidates[i], item.validation, item.score);
@@ -170,6 +218,8 @@ bool FileCarver::processCandidates(std::vector<RecoveryCandidate>& candidates) {
 bool FileCarver::startCarving() {
     budget_.reset();
     summary_ = {};
+    zipAnchors_ = {};
+    reassemblyStats_ = {};
     lastError_.clear();
     image_.setBudget(&budget_);
     std::vector<RecoveryCandidate> candidates;

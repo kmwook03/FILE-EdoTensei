@@ -45,7 +45,9 @@ python3 test/p1_large_zip.py ./app/FILEEdo --result /tmp/p1-large-result.json
 ```
 
 P1 support details and validation measurements are in
-[`docs/p1-zip-validation.md`](docs/p1-zip-validation.md).
+[`docs/p1-zip-validation.md`](docs/p1-zip-validation.md). P2 two-fragment raw
+ZIP reassembly details, search-cost measurements, and unresolved conditions are
+in [`docs/p2-zip-reassembly.md`](docs/p2-zip-reassembly.md).
 
 For repeatable throughput measurements, generate sparse images of selected sizes
 with `python3 test/benchmark.py ./app/FILEEdo`.
@@ -70,6 +72,12 @@ Available options are:
 --zip-max-entries <count> ZIP entry cap (default: 100000)
 --zip-max-directory <bytes> ZIP metadata cap (default: 64 MiB)
 --zip-max-uncompressed <bytes> ZIP expanded total cap (default: 128 GiB)
+--no-reassembly           Disable two-fragment raw ZIP reassembly
+--reassembly-max-anchors <count> Max ZIP anchors indexed (default: 200000)
+--reassembly-max-hypotheses <count> Max fragment pair hypotheses (default: 10000)
+--reassembly-max-probes <count> Max split probes per candidate (default: 4096)
+--reassembly-max-reread <bytes> Max re-read bytes per candidate (default: 64 MiB)
+--reassembly-candidate-time-ms <ms> Per-candidate time cap (default: 5000; 0 disables)
 ```
 
 `hybrid` detects an NTFS VBR at byte zero or in an MBR partition and also runs
@@ -98,7 +106,13 @@ The two-hour limit is an execution budget, not a measured 32GB recovery guarante
   physical placement. Overlap selection uses the actual physical extents and
   favors metadata candidates when scores tie.
 - `WorkBudget` shares a monotonic deadline and discovery limits across scanning,
-  NTFS reads, format validation, and extraction. Its clock can be supplied by tests.
+  NTFS reads, format validation, reassembly, and extraction. Its clock can be supplied by tests.
+- `ZipReassembler` indexes ZIP anchors during the single raw scan and pairs
+  uncovered local headers and end records into two-fragment hypotheses (forward
+  or reversed, split at 512-byte sector boundaries). Store splits use windowed
+  prefix CRC32 + `crc32_combine`; Deflate splits use bounded `inflateCopy`
+  checkpoints with backwards search from stream failure. Every candidate still
+  passes full `ZipCarver` validation before publication.
 - Candidates are validated through random-access reads before any output is
   created. JPEG markers, PNG chunks and CRCs, and PDF version/EOF/xref evidence
   are handled by separate modules.
@@ -138,7 +152,10 @@ deduplication. A deadline or cancellation is not reported as source corruption;
 unfinished validation uses `not_validated`. Actual read failures use `io_error`.
 An empty stop reason indicates no recorded stop condition.
 ZIP resource limits use `zip_archive_size_limit`, `zip_entry_limit`,
-`zip_directory_size_limit`, or `zip_uncompressed_size_limit`. The candidate is
+`zip_directory_size_limit`, or `zip_uncompressed_size_limit`. Two-fragment
+reassembly limits use `reassembly_anchor_limit`, `reassembly_hypothesis_limit`,
+`reassembly_probe_limit`, `reassembly_reread_limit`, or
+`reassembly_candidate_time_limit`. The candidate is
 skipped and the job is incomplete (exit 3); other candidates can still finish.
 Unsupported ZIP features and invalid ZIP structures are rejected with specific
 warnings. Truncated ZIP candidates are never published as partial recoveries.
@@ -152,8 +169,10 @@ reported.
 
 ## Known limits
 
-- Raw carving assumes contiguous content; speculative fragment reassembly is
-  intentionally not attempted.
+- Raw carving for JPEG, PNG, and PDF assumes contiguous content. Raw ZIP/ZIP64
+  carving also supports two-fragment reassembly at 512-byte sector boundaries
+  (forward or reversed); three or more fragments and arbitrary byte-offset
+  splits inside compressed data remain unsupported.
 - NTFS attribute lists, compressed streams, and encrypted streams are rejected.
 - ZIP supports single-volume Store and Deflate, classic and ZIP64 records, and
   data descriptors with or without signatures. Every entry's size and CRC must
